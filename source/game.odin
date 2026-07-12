@@ -2,7 +2,7 @@ package game
 
 import rl "vendor:raylib"
 //import "core:log"
-//import "core:fmt"
+import "core:fmt"
 //import "core:c"
 
 run: bool
@@ -13,6 +13,262 @@ target: rl.RenderTexture2D
 frameCounter: int = 0
 screenWidth: i32 = 720
 screenHeight: i32 = 720
+
+tileSize: f32 = 16
+fieldWidth: f32 = 24
+fieldHeight: f32 = 40
+
+leftBound: f32 = 0
+rightBound: f32 = 0
+upBound: f32 = 0
+downBound: f32 = 0
+
+//game objects
+GameObject :: struct {
+	rect : rl.Rectangle,
+	color : rl.Color,
+	batchIndex : int,
+}
+
+draw_game_object :: proc(gameObject : GameObject) {
+	rl.DrawRectangleRec(gameObject.rect,gameObject.color)
+}
+
+gameObjectBatch: [dynamic]^GameObject
+
+batch_add_game_object :: proc(gameObject : ^GameObject) {
+	append(&gameObjectBatch, gameObject)
+	gameObject^.batchIndex = len(gameObjectBatch) - 1
+}
+
+batch_remove_game_object :: proc(gameObject : ^GameObject) {
+	if(gameObject^.batchIndex < len(gameObjectBatch)) {
+		unordered_remove(&gameObjectBatch, gameObject^.batchIndex)
+		if(gameObject^.batchIndex != len(gameObjectBatch)) {
+			gameObjectBatch[gameObject.batchIndex]^.batchIndex = gameObject^.batchIndex
+			gameObject^.batchIndex = -1
+		}
+	}
+}
+
+batch_draw_game_objects :: proc() {
+	for gameObject in gameObjectBatch {
+		draw_game_object(gameObject^)
+	}
+}
+
+game_object_distance :: proc(gameObject1 : GameObject, gameObject2 : GameObject) -> f32 {
+	return rl.Vector2Distance(rl.Vector2({gameObject1.rect.x,gameObject1.rect.y}),rl.Vector2({gameObject2.rect.x,gameObject2.rect.y}))
+}
+//end game objects
+
+//collectables
+Collectable :: struct {
+	gameObject : GameObject,
+	value : i32,
+}
+
+valueToColor := [?]rl.Color {
+	rl.YELLOW,
+	rl.WHITE,
+	rl.PINK,
+	rl.VIOLET,
+	rl.BLUE,
+	rl.BROWN,
+	rl.SKYBLUE,
+	rl.RED,
+}
+
+collectables: [dynamic]Collectable
+make_collectable :: proc(newValue :i32= -1) {
+	
+	
+	xPos := f32(rl.GetRandomValue(i32(leftBound),i32(rightBound)))
+	yPos := f32(rl.GetRandomValue(i32(upBound + tileSize * 2),i32(downBound)))
+	fmt.println("x: ", xPos, "y: ", yPos)
+	value := newValue
+	if newValue == -1 {
+		value = rl.GetRandomValue(0,len(valueToColor)-1)
+	}
+	append(&collectables, Collectable { gameObject = { rect = rl.Rectangle({xPos,yPos,tileSize,tileSize}), color = valueToColor[value]}, value = value })
+	//batch_add_game_object(&collectables[len(collectables)-1].gameObject)
+}
+
+destroy_collectable :: proc(index : int) {
+	//batch_remove_game_object(&(collectables[index].gameObject))
+	unordered_remove(&collectables, index)
+}
+
+gen_collectables :: proc() {
+	clear(&collectables)
+	for i:=0; i < 10; i += 1 {
+		if i < len(witchWants) { 
+			make_collectable(witchWants[i])
+		} else {
+			make_collectable()
+		}
+	}
+}
+
+//end collectables
+
+//inventory
+
+inventory: map[i32]i32
+
+draw_inventory ::proc(zoom : i32) {
+	index : i32 = 0
+	for key, value in inventory {
+		for i :i32= 0; i < value; i+=1 {
+			rl.DrawRectangle(i32(tileSize) * zoom + index * i32(tileSize * 1.5)  * zoom, screenHeight - i32(tileSize * 1.5) * zoom, i32(tileSize) * zoom, i32(tileSize) * zoom, valueToColor[key])
+			index += 1
+		}
+	}
+}
+
+//end inventory
+
+//witchy requirements
+
+Level :: struct {
+	time : f32,
+	number : i32,
+}
+
+levels := [?] Level {
+	Level { time = 60, number = 1},
+	Level { time = 60, number = 2},
+	Level { time = 30, number = 2},
+	Level { time = 45, number = 3},
+	Level { time = 30, number = 3},
+	Level { time = 45, number = 4},
+	Level { time = 35, number = 4},
+	Level { time = 40, number = 5},
+}
+
+currentLevel := 0
+
+
+WitchState :: enum{DecideWants, TellWants, Waiting, CheckInventory, TurnYouFrog, GameOver, Win}
+currentWitchState: WitchState
+
+witchWants: [dynamic]i32
+
+witchTimer: f32 = 0.0
+
+gen_witch_wants :: proc() {
+	clear(&witchWants)
+	for i:i32=0; i<levels[currentLevel].number; i += 1 {
+		append(&witchWants,rl.GetRandomValue(0,len(valueToColor)-1))
+	}
+	witchTimer = levels[currentLevel].time
+}
+//inventory must contain exact ingredients
+witch_happy :: proc() -> bool {
+	for key, value in inventory {
+		fmt.printf("(%i,%i),",key,value)
+	}
+	fmt.printf("\n")
+	for value in witchWants {
+		fmt.printf("%i,",value)
+	}
+	fmt.printf("\n")
+	for i:= i32(len(witchWants)-1); i >= 0; i -= 1 {
+		if witchWants[i] in inventory {
+			if inventory[witchWants[i]] == 1 {
+				delete_key(&inventory, witchWants[i])
+				fmt.println("delete key : ", witchWants[i])
+			} else {
+				inventory[witchWants[i]] -= 1
+			}
+		} else {
+			fmt.println("wants not in inventory")
+			return false
+		}
+	}
+	if len(inventory) == 0 {
+		return true
+	} else {
+		fmt.println("inventory not empty:", len(inventory))
+		return false
+	}
+}
+
+draw_witch_wants :: proc() {
+	farLeft := witch.rect.x - f32(len(witchWants)-1) * tileSize
+	for i :i32= 0; i < i32(len(witchWants)); i+=1 {
+		rl.DrawRectangle(i32(farLeft) + i * i32(tileSize) * 2, i32(witch.rect.y - tileSize * 2), i32(tileSize), i32(tileSize), valueToColor[witchWants[i]])
+	}
+}
+
+run_witch_state :: proc() {
+	switch currentWitchState {
+	case .DecideWants:
+		gen_witch_wants()
+		gen_collectables()
+		currentWitchState = .TellWants
+	case .TellWants:
+		if game_object_distance(witch, player) > tileSize * 4 do currentWitchState = .Waiting
+	case .Waiting:
+		witchTimer -= rl.GetFrameTime()
+		if game_object_distance(witch, player) < tileSize * 3 {
+			currentWitchState = .CheckInventory
+		} else if witchTimer <= 0 {
+			witchTimer = 0
+			currentWitchState = .TurnYouFrog
+		}
+	case .CheckInventory:
+		if witch_happy() {
+			currentLevel += 1
+			if currentLevel < len(levels) {
+				currentWitchState = .DecideWants
+			} else {
+				currentWitchState = .Win
+			}
+		} else {
+			currentWitchState = .TurnYouFrog
+		}
+	case .TurnYouFrog:
+		player.color = rl.GREEN
+		currentWitchState = .GameOver
+		currentLevel = 0
+		clear(&inventory)
+	case .GameOver:
+	case .Win:
+	}
+}
+
+//end witchy requirements
+
+// in game gameobjects
+field := GameObject { rect = rl.Rectangle({-tileSize*0.5*fieldWidth,-tileSize*0.5*fieldHeight,tileSize*fieldWidth,tileSize*fieldHeight}), color = rl.DARKGREEN }
+witch := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 3,tileSize,tileSize}), color = rl.PURPLE }
+player := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 5,tileSize,tileSize}), color = rl.ORANGE }
+
+camera := rl.Camera2D {}
+//end in game gameobjects
+
+//put in input file
+bool_axis_input :: proc(neg : bool, pos : bool) -> f32 {
+	result : f32 = 0.0
+	if pos do result = result + 1.0
+	if neg do result = result - 1.0
+	return result
+}
+
+x_input :: proc() -> f32 {
+	pos := rl.IsKeyDown(rl.KeyboardKey.RIGHT) || rl.IsKeyDown(rl.KeyboardKey.D)
+	neg := rl.IsKeyDown(rl.KeyboardKey.LEFT) || rl.IsKeyDown(rl.KeyboardKey.A)
+	return bool_axis_input(neg, pos)
+}
+
+y_input :: proc() -> f32 {
+	pos := rl.IsKeyDown(rl.KeyboardKey.UP) || rl.IsKeyDown(rl.KeyboardKey.W)
+	neg := rl.IsKeyDown(rl.KeyboardKey.DOWN) || rl.IsKeyDown(rl.KeyboardKey.S)
+	return bool_axis_input(neg, pos)
+}
+//end input
+
 init :: proc() {
 	run = true
 	//rl.SetConfigFlags({.WINDOW_RESIZABLE, .VSYNC_HINT})
@@ -35,27 +291,90 @@ init :: proc() {
 	//	texture2 = rl.LoadTextureFromImage(long_cat_img)
 	//	rl.UnloadImage(long_cat_img)
 	//}
+	camera.offset = rl.Vector2({ f32(screenWidth/2.0), f32(screenHeight/2.0) })
+	camera.zoom = 3.0
+
+	leftBound = field.rect.x
+	upBound = witch.rect.y + tileSize * 2
+	rightBound = field.rect.x + field.rect.width - tileSize
+	downBound = field.rect.y + field.rect.height - tileSize
+
+	fmt.println("Collectable Count : ", len(collectables))
+	fmt.println("Batch Draw Count : ", len(gameObjectBatch))
+
+	gen_collectables()
+	rl.GuiSetStyle(rl.GuiControl.DEFAULT, i32(rl.GuiDefaultProperty.TEXT_SIZE), 50)
 }
 
 update :: proc() {
 
 	frameCounter = frameCounter + 1
+
+	run_witch_state()
+
+	if(currentWitchState != WitchState.GameOver && currentWitchState != WitchState.Win) {
+		//player movement logic
+		player.rect.x = player.rect.x + x_input()
+		player.rect.y = player.rect.y - y_input()
+	}
+	//stay in bounds
+	if player.rect.x < leftBound do player.rect.x = leftBound
+	if player.rect.y < upBound do player.rect.y = upBound
+	if player.rect.x > rightBound do player.rect.x = rightBound
+	if player.rect.y > downBound do player.rect.y = downBound
+	camera.target = rl.Vector2({player.rect.x+player.rect.width/2, player.rect.y+player.rect.height/2})
+	//collect collectables
+	loop: for i:= 0; i < len(collectables); i += 1 {
+		if(rl.Vector2Distance(rl.Vector2({player.rect.x,player.rect.y}),rl.Vector2({collectables[i].gameObject.rect.x,collectables[i].gameObject.rect.y})) < tileSize) {
+			if(collectables[i].value in inventory) {
+				inventory[collectables[i].value] += 1
+			} else {
+				inventory[collectables[i].value] = 1
+			}
+			destroy_collectable(i)
+			break loop
+		}
+	}
+
 	rl.BeginTextureMode(target)
 		
-		rl.ClearBackground(rl.RAYWHITE)
-        
+		rl.ClearBackground(rl.BLACK)
+		rl.BeginMode2D(camera)
+			draw_game_object(field)
+			//batch_draw_game_objects()
+			for collectable in collectables {
+				draw_game_object(collectable.gameObject)
+			}
+			draw_game_object(player)
+			draw_game_object(witch)
+			if currentWitchState == WitchState.TellWants do draw_witch_wants()
+		rl.EndMode2D()
+		draw_inventory(3.0)
+		if currentWitchState == WitchState.Waiting {
+			timerText := fmt.ctprintf("%.0f", witchTimer)
+			rl.DrawText(timerText,screenWidth / 2 - rl.MeasureText(timerText, 50) / 2, 0, 50, rl.WHITE)
+		}
+		if currentWitchState == WitchState.Win {
+			rl.DrawText("You Win!", screenWidth / 2 - rl.MeasureText("You Win!", 50) / 2, screenHeight / 2, 50, rl.WHITE)
+		}
+		if currentWitchState == WitchState.GameOver {
+			if rl.GuiButton(rl.Rectangle({f32(screenWidth)/2-100,f32(screenHeight)*0.75-40, 200, 80}), "Retry") {
+				currentWitchState = WitchState.DecideWants
+				player.color = rl.ORANGE
+			}
+		}
 		// TODO: Draw your game screen here
 
-		rl.DrawRectangle(70, 90, 200, 200, rl.BLACK)
-		rl.DrawRectangle(70 + 16, 90 + 16, 200 - 32, 200 - 32, rl.RAYWHITE)
-		rl.DrawText("raylib", 70 + 200 - rl.MeasureText("raylib", 40) - 32, 90 + 200 - 40 - 24, 40, rl.BLACK)
+		//rl.DrawRectangle(70, 90, 200, 200, rl.BLACK)
+		//rl.DrawRectangle(70 + 16, 90 + 16, 200 - 32, 200 - 32, rl.RAYWHITE)
+		//rl.DrawText("raylib", 70 + 200 - rl.MeasureText("raylib", 40) - 32, 90 + 200 - 40 - 24, 40, rl.BLACK)
 
-		rl.DrawText("6.x", 290, 90 - 26, 280, rl.BLACK)
-		rl.DrawText("GAMEJAM", 70, 90 + 210, 120, rl.MAROON)
+		//rl.DrawText("6.x", 290, 90 - 26, 280, rl.BLACK)
+		//rl.DrawText("GAMEJAM", 70, 90 + 210, 120, rl.MAROON)
 
-		if ((frameCounter/20)%2 == 1) do rl.DrawText("are you ready?", 160, 500, 50, rl.BLACK)
+		//if ((frameCounter/20)%2 == 1) do rl.DrawText("are you ready?", 160, 500, 50, rl.BLACK)
 		
-		rl.DrawRectangleLinesEx((rl.Rectangle){ 0, 0, f32(screenWidth), f32(screenHeight) }, 16, rl.BLACK)
+		//rl.DrawRectangleLinesEx((rl.Rectangle){ 0, 0, f32(screenWidth), f32(screenHeight) }, 16, rl.BLACK)
 		
 	rl.EndTextureMode()
 		rl.ClearBackground(rl.RAYWHITE)
