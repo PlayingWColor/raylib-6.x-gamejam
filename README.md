@@ -10,6 +10,4 @@ I started with the Odin + Raylib web template made by Karl Zylinski. Then I tran
 
 This project sources are licensed under an unmodified zlib/libpng license, which is an OSI-certified, BSD-like license that allows static linking with closed source software. Check [LICENSE](LICENSE) for further details.
 
-$(Additional Licenses)
-
 *Copyright (c) 2026 PlaywingWithColor *
