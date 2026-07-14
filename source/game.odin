@@ -6,7 +6,9 @@ import "core:fmt"
 //import "core:c"
 
 run: bool
-texture: rl.Texture
+entities_tex: rl.Texture
+field_tex: rl.Texture
+items_tex: rl.Texture
 texture2: rl.Texture
 texture2_rot: f32
 target: rl.RenderTexture2D
@@ -27,11 +29,18 @@ downBound: f32 = 0
 GameObject :: struct {
 	rect : rl.Rectangle,
 	color : rl.Color,
+	sprite : Sprite,
 	batchIndex : int,
 }
 
+Sprite :: struct { 
+	source : rl.Texture,
+	rect : rl.Rectangle,
+
+}
+
 draw_game_object :: proc(gameObject : GameObject) {
-	rl.DrawRectangleRec(gameObject.rect,gameObject.color)
+	rl.DrawTextureRec(gameObject.sprite.source,gameObject.sprite.rect,rl.Vector2({gameObject.rect.x,gameObject.rect.y}),gameObject.color)
 }
 
 gameObjectBatch: [dynamic]^GameObject
@@ -69,14 +78,24 @@ Collectable :: struct {
 }
 
 valueToColor := [?]rl.Color {
-	rl.YELLOW,
 	rl.WHITE,
-	rl.PINK,
-	rl.VIOLET,
-	rl.BLUE,
-	rl.BROWN,
-	rl.SKYBLUE,
-	rl.RED,
+	rl.WHITE,
+	rl.WHITE,
+	rl.WHITE,
+	rl.WHITE,
+	rl.WHITE,
+	rl.WHITE,
+	rl.WHITE,
+}
+valueToRect := [?]rl.Rectangle {
+	rl.Rectangle({0,16,16,16}),
+	rl.Rectangle({16,16,16,16}),
+	rl.Rectangle({32,16,16,16}),
+	rl.Rectangle({48,16,16,16}),
+	rl.Rectangle({0,0,16,16}),
+	rl.Rectangle({16,0,16,16}),
+	rl.Rectangle({32,0,16,16}),
+	rl.Rectangle({48,0,16,16}),
 }
 
 collectables: [dynamic]Collectable
@@ -90,7 +109,7 @@ make_collectable :: proc(newValue :i32= -1) {
 	if newValue == -1 {
 		value = rl.GetRandomValue(0,len(valueToColor)-1)
 	}
-	append(&collectables, Collectable { gameObject = { rect = rl.Rectangle({xPos,yPos,tileSize,tileSize}), color = valueToColor[value]}, value = value })
+	append(&collectables, Collectable { gameObject = { rect = rl.Rectangle({xPos,yPos,tileSize,tileSize}), color = valueToColor[value], sprite = { source = items_tex, rect = valueToRect[value] }}, value = value })
 	//batch_add_game_object(&collectables[len(collectables)-1].gameObject)
 }
 
@@ -116,11 +135,11 @@ gen_collectables :: proc() {
 
 inventory: map[i32]i32
 
-draw_inventory ::proc(zoom : i32) {
+draw_inventory ::proc() {
 	index : i32 = 0
 	for key, value in inventory {
 		for i :i32= 0; i < value; i+=1 {
-			rl.DrawRectangle(i32(tileSize) * zoom + index * i32(tileSize * 1.5)  * zoom, screenHeight - i32(tileSize * 1.5) * zoom, i32(tileSize) * zoom, i32(tileSize) * zoom, valueToColor[key])
+			rl.DrawTextureRec(items_tex, valueToRect[key], rl.Vector2({tileSize + f32(index) * tileSize * 1.5, f32(screenHeight) - tileSize * 1.5}), valueToColor[key])
 			index += 1
 		}
 	}
@@ -197,7 +216,8 @@ witch_happy :: proc() -> bool {
 draw_witch_wants :: proc() {
 	farLeft := witch.rect.x - f32(len(witchWants)-1) * tileSize
 	for i :i32= 0; i < i32(len(witchWants)); i+=1 {
-		rl.DrawRectangle(i32(farLeft) + i * i32(tileSize) * 2, i32(witch.rect.y - tileSize * 2), i32(tileSize), i32(tileSize), valueToColor[witchWants[i]])
+		rl.DrawTextureRec(items_tex, rl.Rectangle({32,32,16,16}), rl.Vector2({farLeft + f32(i) * tileSize * 2, witch.rect.y - tileSize * 2}), valueToColor[witchWants[i]])
+		rl.DrawTextureRec(items_tex, valueToRect[witchWants[i]], rl.Vector2({farLeft + f32(i) * tileSize * 2, witch.rect.y - tileSize * 2}), valueToColor[witchWants[i]])
 	}
 }
 
@@ -229,7 +249,8 @@ run_witch_state :: proc() {
 			currentWitchState = .TurnYouFrog
 		}
 	case .TurnYouFrog:
-		player.color = rl.GREEN
+		player.color = rl.WHITE
+		player.sprite = Sprite({source = entities_tex, rect = rl.Rectangle({0,16,16,16})})
 		currentWitchState = .GameOver
 		currentLevel = 0
 		clear(&inventory)
@@ -242,10 +263,11 @@ run_witch_state :: proc() {
 
 // in game gameobjects
 field := GameObject { rect = rl.Rectangle({-tileSize*0.5*fieldWidth,-tileSize*0.5*fieldHeight,tileSize*fieldWidth,tileSize*fieldHeight}), color = rl.DARKGREEN }
-witch := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 3,tileSize,tileSize}), color = rl.PURPLE }
-player := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 5,tileSize,tileSize}), color = rl.ORANGE }
+witch := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 3,tileSize,tileSize}), color = rl.WHITE }
+player := GameObject { rect = rl.Rectangle({0.0,field.rect.y + tileSize * 5,tileSize,tileSize}), color = rl.WHITE }
 
 camera := rl.Camera2D {}
+uiCamera := rl.Camera2D {}
 //end in game gameobjects
 
 //put in input file
@@ -279,7 +301,9 @@ init :: proc() {
 	
 	rl.SetTargetFPS(60)
 	// Anything in `assets` folder is available to load.
-	//texture = rl.LoadTexture("assets/round_cat.png")
+	entities_tex = rl.LoadTexture("assets/entities.png")
+	field_tex = rl.LoadTexture("assets/field.png")
+	items_tex = rl.LoadTexture("assets/items.png")
 
 	// A different way of loading a texture: using `read_entire_file` that works
 	// both on desktop and web. Note: You can import `core:os` and use
@@ -294,6 +318,10 @@ init :: proc() {
 	camera.offset = rl.Vector2({ f32(screenWidth/2.0), f32(screenHeight/2.0) })
 	camera.zoom = 3.0
 
+	uiCamera.offset = rl.Vector2({ 0.0,f32(screenHeight) })
+	uiCamera.target = rl.Vector2({ 0.0,f32(screenHeight) })
+	uiCamera.zoom = 3.0
+	
 	leftBound = field.rect.x
 	upBound = witch.rect.y + tileSize * 2
 	rightBound = field.rect.x + field.rect.width - tileSize
@@ -304,6 +332,9 @@ init :: proc() {
 
 	gen_collectables()
 	rl.GuiSetStyle(rl.GuiControl.DEFAULT, i32(rl.GuiDefaultProperty.TEXT_SIZE), 50)
+
+	player.sprite = Sprite({source = entities_tex, rect = rl.Rectangle({0,0,16,16})})
+	witch.sprite = Sprite({source = entities_tex, rect = rl.Rectangle({0,32,16,16})})
 }
 
 update :: proc() {
@@ -316,6 +347,21 @@ update :: proc() {
 		//player movement logic
 		player.rect.x = player.rect.x + x_input()
 		player.rect.y = player.rect.y - y_input()
+
+		if x_input() < 0 {
+			player.sprite.rect = rl.Rectangle({16,0,16,16})
+		} else if x_input() > 0 {
+			player.sprite.rect = rl.Rectangle({48,0,16,16})
+		} else if y_input() < 0 {
+			player.sprite.rect = rl.Rectangle({0,0,16,16})
+		} else if y_input() > 0 {
+			player.sprite.rect = rl.Rectangle({32,0,16,16})
+		}
+
+		if (x_input() != 0 || y_input() != 0) && frameCounter/7 % 2 == 0 {
+			player.sprite.rect.y += 1
+		}
+
 	}
 	//stay in bounds
 	if player.rect.x < leftBound do player.rect.x = leftBound
@@ -340,7 +386,8 @@ update :: proc() {
 		
 		rl.ClearBackground(rl.BLACK)
 		rl.BeginMode2D(camera)
-			draw_game_object(field)
+			rl.DrawTextureRec(field_tex,rl.Rectangle({0.0,0.0,f32(field_tex.width),f32(field_tex.height)}),rl.Vector2({-f32(field_tex.width)*0.5,-f32(field_tex.height)*0.5}), rl.WHITE)
+			//draw_game_object(field)
 			//batch_draw_game_objects()
 			for collectable in collectables {
 				draw_game_object(collectable.gameObject)
@@ -349,7 +396,9 @@ update :: proc() {
 			draw_game_object(witch)
 			if currentWitchState == WitchState.TellWants do draw_witch_wants()
 		rl.EndMode2D()
-		draw_inventory(3.0)
+		rl.BeginMode2D(uiCamera)
+			draw_inventory()
+		rl.EndMode2D()
 		if currentWitchState == WitchState.Waiting {
 			timerText := fmt.ctprintf("%.0f", witchTimer)
 			rl.DrawText(timerText,screenWidth / 2 - rl.MeasureText(timerText, 50) / 2, 0, 50, rl.WHITE)
@@ -360,7 +409,7 @@ update :: proc() {
 		if currentWitchState == WitchState.GameOver {
 			if rl.GuiButton(rl.Rectangle({f32(screenWidth)/2-100,f32(screenHeight)*0.75-40, 200, 80}), "Retry") {
 				currentWitchState = WitchState.DecideWants
-				player.color = rl.ORANGE
+				player.sprite = Sprite({source = entities_tex, rect = rl.Rectangle({0,0,16,16})})
 			}
 		}
 		// TODO: Draw your game screen here
